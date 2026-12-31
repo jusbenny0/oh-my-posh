@@ -1,0 +1,26 @@
+name: kontrola
+on:
+  push:
+    branches: ["ci/kontrola-**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: src
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: src/go.mod
+    - run: go vet ./segments/
+    - run: go test ./segments/ -run "TestCargo|TestPackage" -count=1 -v
+    - run: go test ./segments/ ./cache/ -count=1
