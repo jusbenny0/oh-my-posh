@@ -585,16 +585,14 @@ func TestCargoWorkspaceVersionCache(t *testing.T) {
 	const manifest = "Cargo.toml"
 
 	root := filepath.Join("repo", manifest)
-
-	cache.Session.DeleteAll()
 	defer cache.Session.DeleteAll()
 
-	render := func(version string, modTime int64) (string, *mock.Environment) {
+	render := func(version string, stat runtime.FileStat) string {
 		env := new(mock.Environment)
 		env.On(hasFiles, manifest).Return(true)
 		env.On(hasFiles, testify_.Anything).Return(false)
 		env.On("Pwd").Return(filepath.Join("repo", "test"))
-		env.On("StatFile", root).Return(runtime.FileStat{ModTime: modTime, Size: 1}, nil)
+		env.On("StatFile", root).Return(stat, nil)
 		env.On("FileContent", manifest).Return("[package]\nname = \"test\"\nversion.workspace = true\n")
 		env.On("FileContent", root).Return("[workspace.package]\nversion = \"" + version + "\"\n")
 
@@ -602,18 +600,25 @@ func TestCargoWorkspaceVersionCache(t *testing.T) {
 		pkg.Init(options.Map{}, env)
 		assert.True(t, pkg.Enabled())
 
-		return pkg.Version, env
+		return pkg.Version
 	}
 
-	version, _ := render("1.0.0", 1)
-	assert.Equal(t, "1.0.0", version)
+	cases := []struct {
+		Case            string
+		ExpectedVersion string
+		Stat            runtime.FileStat
+	}{
+		{Case: "unchanged manifest is not read again", ExpectedVersion: "1.0.0", Stat: runtime.FileStat{ModTime: 1, Size: 1}},
+		{Case: "new modification time", ExpectedVersion: "2.0.0", Stat: runtime.FileStat{ModTime: 2, Size: 1}},
+		{Case: "new size", ExpectedVersion: "2.0.0", Stat: runtime.FileStat{ModTime: 1, Size: 2}},
+	}
 
-	version, env := render("1.0.0", 1)
-	assert.Equal(t, "1.0.0", version)
-	env.AssertNotCalled(t, "FileContent", root)
+	for _, tc := range cases {
+		cache.Session.DeleteAll()
 
-	version, _ = render("2.0.0", 2)
-	assert.Equal(t, "2.0.0", version, "a changed manifest is read again")
+		assert.Equal(t, "1.0.0", render("1.0.0", runtime.FileStat{ModTime: 1, Size: 1}), tc.Case)
+		assert.Equal(t, tc.ExpectedVersion, render("2.0.0", tc.Stat), tc.Case)
+	}
 }
 
 func TestDenoProjectUsesJsrMetadata(t *testing.T) {
